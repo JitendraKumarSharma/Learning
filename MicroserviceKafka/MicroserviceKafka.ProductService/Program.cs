@@ -10,7 +10,8 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 builder.Services.AddDbContext<ProductDbContext>(options =>
-    options.UseSqlServer("Data Source=JITENDRA; Initial Catalog=EcommerceProduct; Integrated Security=True; TrustServerCertificate=True"));
+    options.UseSqlServer(builder.Configuration.GetConnectionString("ProductDb"),
+        sql => sql.EnableRetryOnFailure()));
 builder.Services.AddHostedService<KafkaConsumer>();
 var app = builder.Build();
 

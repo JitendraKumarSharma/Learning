@@ -6,32 +6,27 @@ namespace MicroserviceKafka.OrderService.Kafka
     {
         Task ProduceAsync(string topic, Message<string, string> message);
     }
-    public class KafkaProducer : IKafkaProducer
+
+    public class KafkaProducer : IKafkaProducer, IDisposable
     {
         private readonly IProducer<string, string> _producer;
-        public KafkaProducer()
+
+        public KafkaProducer(IConfiguration configuration)
         {
-            var config = new ConsumerConfig
+            var config = new ProducerConfig
             {
-                GroupId = "order-group",
-                BootstrapServers = "localhost:9092",
-                AutoOffsetReset = AutoOffsetReset.Earliest
+                BootstrapServers = configuration["Kafka:BootstrapServers"]
             };
             _producer = new ProducerBuilder<string, string>(config).Build();
         }
 
-        public async Task ProduceAsync(string topic, Message<string, string> message)
-        {
-            try
-            {
-                await _producer.ProduceAsync(topic, message);
-            }
-            catch (Exception ex)
-            {
+        public Task ProduceAsync(string topic, Message<string, string> message)
+            => _producer.ProduceAsync(topic, message);
 
-                throw;
-            }
-            
+        public void Dispose()
+        {
+            _producer.Flush(TimeSpan.FromSeconds(5));
+            _producer.Dispose();
         }
     }
 }

@@ -1,6 +1,6 @@
 ﻿@page "/orders"
 @using MicroserviceKafka.Model
-@inject HttpClient Http
+@inject IHttpClientFactory HttpFactory
 
 <h3>Order List</h3>
 
@@ -32,6 +32,6 @@
 
     protected override async Task OnInitializedAsync()
     {
-        orders = await Http.GetFromJsonAsync<List<OrderModel>>("https://localhost:7138/api/order");
+        orders = await HttpFactory.CreateClient("OrderApi").GetFromJsonAsync<List<OrderModel>>("api/order") ?? new();
     }
 }

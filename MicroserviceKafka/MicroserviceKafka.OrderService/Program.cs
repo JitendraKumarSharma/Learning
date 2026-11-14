@@ -11,7 +11,8 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 builder.Services.AddDbContext<OrderDbContext>(options =>
-    options.UseSqlServer("Data Source=JITENDRA; Initial Catalog=EcommerceOrder; Integrated Security=True; TrustServerCertificate=True"));
+    options.UseSqlServer(builder.Configuration.GetConnectionString("OrderDb"),
+        sql => sql.EnableRetryOnFailure()));
 builder.Services.AddSingleton<IKafkaProducer, KafkaProducer>();
 
 var app = builder.Build();

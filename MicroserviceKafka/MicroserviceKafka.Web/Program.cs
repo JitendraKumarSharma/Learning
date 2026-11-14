@@ -5,7 +5,9 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
-builder.Services.AddScoped<HttpClient, HttpClient>();
+// API base URLs come from configuration (appsettings.json locally, env vars in docker-compose.yml).
+builder.Services.AddHttpClient("ProductApi", c => c.BaseAddress = new Uri(builder.Configuration["ApiUrls:ProductApi"]!));
+builder.Services.AddHttpClient("OrderApi", c => c.BaseAddress = new Uri(builder.Configuration["ApiUrls:OrderApi"]!));
 
 var app = builder.Build();
 

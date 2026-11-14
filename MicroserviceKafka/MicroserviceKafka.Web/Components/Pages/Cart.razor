@@ -1,6 +1,6 @@
 ﻿@page "/cart/{ProductId:int}"
 @using MicroserviceKafka.Model
-@inject HttpClient Http
+@inject IHttpClientFactory HttpFactory
 @inject IJSRuntime JsRuntime
 
 <h3>Cart</h3>
@@ -30,11 +30,11 @@
     protected override async Task OnInitializedAsync()
     {
         Model.ProductId = ProductId;
-        Product = await Http.GetFromJsonAsync<ProductModel>($"https://localhost:7052/api/product/{ProductId}");
+        Product = await HttpFactory.CreateClient("ProductApi").GetFromJsonAsync<ProductModel>($"api/product/{ProductId}") ?? new();
     }
     private async Task CreateOrder()
     {
-        var res = await Http.PostAsJsonAsync<OrderModel>("https://localhost:7138/api/order", Model);
+        var res = await HttpFactory.CreateClient("OrderApi").PostAsJsonAsync("api/order", Model);
         if (res.IsSuccessStatusCode)
         {
             await JsRuntime.InvokeVoidAsync("alert", "Order created successfully!");

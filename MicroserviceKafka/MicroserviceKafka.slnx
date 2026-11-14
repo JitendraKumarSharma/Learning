@@ -1,5 +1,7 @@
 <Solution>
-  <Project Path="MicroserviceKafka.AppHost/MicroserviceKafka.AppHost.csproj" />
+  <Project Path="docker-compose.dcproj">
+    <Build />
+  </Project>
   <Project Path="MicroserviceKafka.Model/MicroserviceKafka.Model.csproj" />
   <Project Path="MicroserviceKafka.OrderService/MicroserviceKafka.OrderService.csproj" />
   <Project Path="MicroserviceKafka.ProductService/MicroserviceKafka.ProductService.csproj" />
