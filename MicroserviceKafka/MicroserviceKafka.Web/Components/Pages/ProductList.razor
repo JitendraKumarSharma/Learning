@@ -3,6 +3,8 @@
 @inject IHttpClientFactory HttpFactory
 <h3>ProductList</h3>
 
+<ServiceError Message="@error" OnRetry="LoadAsync" />
+
 <div class="row">
     @foreach (var product in products)
     {
@@ -22,9 +24,20 @@
 
 @code {
     private List<ProductModel> products = new List<ProductModel>();
+    private string? error;
 
-    protected async override Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
-        products = await HttpFactory.CreateClient("ProductApi").GetFromJsonAsync<List<ProductModel>>("api/product") ?? new();
+        try
+        {
+            products = await HttpFactory.CreateClient("ProductApi").GetFromJsonAsync<List<ProductModel>>("api/product") ?? new();
+            error = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or Polly.Timeout.TimeoutRejectedException)
+        {
+            error = "The product service is not available right now. It may still be starting.";
+        }
     }
 }

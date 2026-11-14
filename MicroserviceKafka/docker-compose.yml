@@ -47,6 +47,8 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      # New topics get 3 partitions so consumers can be scaled out (one partition per instance).
+      KAFKA_NUM_PARTITIONS: 3
     ports:
       - "29092:29092"
     healthcheck:
@@ -113,6 +115,19 @@ services:
     depends_on:
       - product-service
       - order-service
+
+  # Concurrency test suites (not started by "up"; uses throw-away databases):
+  #   docker compose --profile test run --rm --build tests
+  tests:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: Dockerfile.tests
+    environment:
+      TEST_SQLSERVER: "Server=sqlserver,1433;User Id=sa;Password=Dev_Passw0rd!2026;TrustServerCertificate=True"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
 
 volumes:
   sql-data:

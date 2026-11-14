@@ -1,0 +1,13 @@
+@* Shown instead of crashing the page when a backend API can't be reached. *@
+@if (Message is not null)
+{
+    <div class="alert alert-warning d-flex align-items-center" role="alert">
+        <span class="me-auto">@Message</span>
+        <button type="button" class="btn btn-sm btn-outline-dark ms-3" @onclick="OnRetry">Retry</button>
+    </div>
+}
+
+@code {
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public EventCallback OnRetry { get; set; }
+}

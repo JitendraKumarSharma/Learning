@@ -13,7 +13,7 @@ namespace MicroserviceKafka.ProductService.Controllers
         [HttpGet]
         public async Task<List<ProductModel>> GetProducts()
         {
-            return await dbContext.Products.ToListAsync();
+            return await dbContext.Products.AsNoTracking().ToListAsync();
         }
 
         [HttpGet("{id:int}")]

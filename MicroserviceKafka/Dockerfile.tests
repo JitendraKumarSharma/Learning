@@ -1,0 +1,22 @@
+# Runs the concurrency test suites inside Linux, against the docker-compose SQL Server.
+#   docker compose --profile test run --rm --build tests
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+WORKDIR /src
+
+# Restore first so the package layer is cached between runs.
+COPY MicroserviceKafka.Model/MicroserviceKafka.Model.csproj MicroserviceKafka.Model/
+COPY MicroserviceKafka.ProductService/MicroserviceKafka.ProductService.csproj MicroserviceKafka.ProductService/
+COPY MicroserviceKafka.OrderService/MicroserviceKafka.OrderService.csproj MicroserviceKafka.OrderService/
+COPY MicroserviceKafka.ProductService.Tests/MicroserviceKafka.ProductService.Tests.csproj MicroserviceKafka.ProductService.Tests/
+COPY MicroserviceKafka.OrderService.Tests/MicroserviceKafka.OrderService.Tests.csproj MicroserviceKafka.OrderService.Tests/
+RUN dotnet restore MicroserviceKafka.ProductService.Tests && dotnet restore MicroserviceKafka.OrderService.Tests
+
+COPY MicroserviceKafka.Model/ MicroserviceKafka.Model/
+COPY MicroserviceKafka.ProductService/ MicroserviceKafka.ProductService/
+COPY MicroserviceKafka.OrderService/ MicroserviceKafka.OrderService/
+COPY MicroserviceKafka.ProductService.Tests/ MicroserviceKafka.ProductService.Tests/
+COPY MicroserviceKafka.OrderService.Tests/ MicroserviceKafka.OrderService.Tests/
+RUN dotnet build MicroserviceKafka.ProductService.Tests --no-restore && dotnet build MicroserviceKafka.OrderService.Tests --no-restore
+
+# Run both suites; fail if either fails.
+ENTRYPOINT ["sh", "-c", "dotnet test MicroserviceKafka.ProductService.Tests --no-build --logger 'console;verbosity=normal'; p=$?; dotnet test MicroserviceKafka.OrderService.Tests --no-build --logger 'console;verbosity=normal'; o=$?; exit $((p | o))"]

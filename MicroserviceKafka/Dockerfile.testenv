@@ -1,0 +1,7 @@
+# Environment for Visual Studio Test Explorer remote testing (see testenvironments.json).
+# The SDK image includes the ASP.NET Core runtime the Order API tests need.
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+
+# The tests use the docker-compose SQL Server, published on the Windows host at port 14333.
+# Start it first: docker compose up -d sqlserver
+ENV TEST_SQLSERVER="Server=host.docker.internal,14333;User Id=sa;Password=Dev_Passw0rd!2026;TrustServerCertificate=True"

@@ -10,12 +10,27 @@ builder.Services.AddControllers();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
-builder.Services.AddDbContext<OrderDbContext>(options =>
+// Pooled contexts are cheaper per request under concurrent load.
+builder.Services.AddDbContextPool<OrderDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("OrderDb"),
         sql => sql.EnableRetryOnFailure()));
 builder.Services.AddSingleton<IKafkaProducer, KafkaProducer>();
+builder.Services.AddSingleton<OrderPublisher>();
+builder.Services.AddSingleton<OutboxPublisherService>();
+// Background Kafka loops; integration tests switch them off and drive the logic directly.
+if (builder.Configuration.GetValue("Kafka:RunBackgroundServices", true))
+{
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<OutboxPublisherService>());
+    builder.Services.AddHostedService<OrderStatusConsumer>();
+}
 
 var app = builder.Build();
+
+// Create/upgrade the schema once, before serving requests.
+using (var scope = app.Services.CreateScope())
+{
+    await scope.ServiceProvider.GetRequiredService<OrderDbContext>().InitializeSchemaAsync();
+}
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -33,3 +48,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Lets the test project host this API in-memory (WebApplicationFactory<Program>).
+public partial class Program;

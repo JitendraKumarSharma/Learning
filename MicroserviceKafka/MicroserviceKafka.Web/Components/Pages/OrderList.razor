@@ -1,8 +1,11 @@
 ﻿@page "/orders"
 @using MicroserviceKafka.Model
+@implements IDisposable
 @inject IHttpClientFactory HttpFactory
 
 <h3>Order List</h3>
+
+<ServiceError Message="@error" OnRetry="LoadAsync" />
 
 <table class="table">
     <thead>
@@ -11,6 +14,7 @@
             <th>CustomerName</th>
             <th>ProductId</th>
             <th>Quantity</th>
+            <th>Status</th>
         </tr>
     </thead>
     <tbody>
@@ -21,6 +25,13 @@
                 <td>@order.CustomerName</td>
                 <td>@order.ProductId</td>
                 <td>@order.Quantity</td>
+                <td>
+                    <span class="badge @BadgeClass(order.Status)">@order.Status</span>
+                    @if (order.RejectionReason is not null)
+                    {
+                        <small class="text-muted ms-1">@order.RejectionReason</small>
+                    }
+                </td>
             </tr>
         }
     </tbody>
@@ -29,9 +40,59 @@
 
 @code {
     private List<OrderModel> orders = new List<OrderModel>();
+    private readonly CancellationTokenSource cts = new();
 
     protected override async Task OnInitializedAsync()
     {
-        orders = await HttpFactory.CreateClient("OrderApi").GetFromJsonAsync<List<OrderModel>>("api/order") ?? new();
+        await LoadAsync();
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) _ = RefreshWhilePendingAsync();
+    }
+
+    private string? error;
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            orders = await HttpFactory.CreateClient("OrderApi").GetFromJsonAsync<List<OrderModel>>("api/order") ?? new();
+            error = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or Polly.Timeout.TimeoutRejectedException)
+        {
+            error = "The order service is not available right now. It may still be starting.";
+        }
+    }
+
+    // Orders are confirmed asynchronously, so keep refreshing while any are still Pending.
+    private async Task RefreshWhilePendingAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        try
+        {
+            while (orders.Any(o => o.Status == OrderStatus.Pending) && await timer.WaitForNextTickAsync(cts.Token))
+            {
+                await LoadAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (HttpRequestException) { }
+    }
+
+    private static string BadgeClass(string status) => status switch
+    {
+        OrderStatus.Confirmed => "bg-success",
+        OrderStatus.Rejected => "bg-danger",
+        _ => "bg-warning text-dark"
+    };
+
+    public void Dispose()
+    {
+        cts.Cancel();
+        cts.Dispose();
     }
 }

@@ -4,9 +4,10 @@ namespace MicroserviceKafka.OrderService.Kafka
 {
     public interface IKafkaProducer
     {
-        Task ProduceAsync(string topic, Message<string, string> message);
+        Task ProduceAsync(string topic, Message<string, string> message, CancellationToken ct = default);
     }
 
+    // Registered as a singleton: IProducer is thread-safe and batches concurrent requests.
     public class KafkaProducer : IKafkaProducer, IDisposable
     {
         private readonly IProducer<string, string> _producer;
@@ -15,13 +16,19 @@ namespace MicroserviceKafka.OrderService.Kafka
         {
             var config = new ProducerConfig
             {
-                BootstrapServers = configuration["Kafka:BootstrapServers"]
+                BootstrapServers = configuration["Kafka:BootstrapServers"],
+                // Wait for the broker to persist the message, and avoid duplicates on internal retries.
+                Acks = Acks.All,
+                EnableIdempotence = true,
+                // Fail fast so the HTTP request isn't held up when Kafka is down;
+                // the outbox publisher retries later.
+                MessageTimeoutMs = 5000
             };
             _producer = new ProducerBuilder<string, string>(config).Build();
         }
 
-        public Task ProduceAsync(string topic, Message<string, string> message)
-            => _producer.ProduceAsync(topic, message);
+        public Task ProduceAsync(string topic, Message<string, string> message, CancellationToken ct = default)
+            => _producer.ProduceAsync(topic, message, ct);
 
         public void Dispose()
         {

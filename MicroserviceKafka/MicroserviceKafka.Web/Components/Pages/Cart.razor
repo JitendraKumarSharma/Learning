@@ -1,43 +1,123 @@
 ﻿@page "/cart/{ProductId:int}"
 @using MicroserviceKafka.Model
 @inject IHttpClientFactory HttpFactory
-@inject IJSRuntime JsRuntime
 
 <h3>Cart</h3>
 
+<ServiceError Message="@loadError" OnRetry="LoadProductAsync" />
+
 <form>
     <div class="form-group mb-4">
-        <label for="exampleInputEmail1">Customer name</label>
-        <input type="text" class="form-control" @bind="Model.CustomerName">
+        <label for="customerName">Customer name</label>
+        <input id="customerName" type="text" class="form-control" @bind="Model.CustomerName">
     </div>
     <div class="form-group mb-4">
-        <label for="exampleInputPassword1">Product name</label>
-        <input type="text" class="form-control" @bind="Product.Name" disabled>
+        <label for="productName">Product name</label>
+        <input id="productName" type="text" class="form-control" @bind="Product.Name" disabled>
     </div>
     <div class="form-group mb-4">
-        <label for="exampleInputPassword1">Quantity</label>
-        <input type="number" class="form-control" @bind="Model.Quantity">
+        <label for="quantity">Quantity (in stock: @Product.Quantity)</label>
+        <input id="quantity" type="number" min="1" class="form-control" @bind="Model.Quantity">
     </div>
-    <button type="button" class="btn btn-primary" @onclick="CreateOrder">Create order</button>
+    @* Disabled while submitting so a double-click can't create two orders. *@
+    <button type="button" class="btn btn-primary" @onclick="CreateOrder" disabled="@submitting">
+        @(submitting ? "Placing order..." : "Create order")
+    </button>
 </form>
+
+@if (message is not null)
+{
+    <div class="alert alert-@messageKind mt-4">@message</div>
+}
 
 @code {
     [Parameter]
     public int ProductId { get; set; }
-    private OrderModel Model = new OrderModel();
+    private OrderModel Model = new OrderModel { Quantity = 1 };
     private ProductModel Product = new ProductModel();
+    private bool submitting;
+    private string? message;
+    private string messageKind = "info";
 
     protected override async Task OnInitializedAsync()
     {
         Model.ProductId = ProductId;
-        Product = await HttpFactory.CreateClient("ProductApi").GetFromJsonAsync<ProductModel>($"api/product/{ProductId}") ?? new();
+        await LoadProductAsync();
     }
+
+    private string? loadError;
+
+    private async Task LoadProductAsync()
+    {
+        try
+        {
+            Product = await HttpFactory.CreateClient("ProductApi").GetFromJsonAsync<ProductModel>($"api/product/{ProductId}") ?? new();
+            loadError = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or Polly.Timeout.TimeoutRejectedException)
+        {
+            loadError = "The product service is not available right now. It may still be starting.";
+        }
+    }
+
     private async Task CreateOrder()
     {
-        var res = await HttpFactory.CreateClient("OrderApi").PostAsJsonAsync("api/order", Model);
-        if (res.IsSuccessStatusCode)
+        if (submitting) return;
+        if (string.IsNullOrWhiteSpace(Model.CustomerName) || Model.Quantity < 1)
         {
-            await JsRuntime.InvokeVoidAsync("alert", "Order created successfully!");
+            Show("Enter a customer name and a quantity of at least 1.", "warning");
+            return;
         }
+
+        submitting = true;
+        try
+        {
+            var client = HttpFactory.CreateClient("OrderApi");
+            var res = await client.PostAsJsonAsync("api/order", Model);
+            if (!res.IsSuccessStatusCode)
+            {
+                Show($"Order could not be placed ({(int)res.StatusCode}).", "danger");
+                return;
+            }
+
+            var order = await res.Content.ReadFromJsonAsync<OrderModel>();
+            Show($"Order #{order!.Id} received, reserving stock...", "info");
+            StateHasChanged();
+
+            // Stock is reserved asynchronously via Kafka; wait briefly for the outcome.
+            for (var i = 0; i < 20 && order.Status == OrderStatus.Pending; i++)
+            {
+                await Task.Delay(500);
+                order = await client.GetFromJsonAsync<OrderModel>($"api/order/{order.Id}") ?? order;
+            }
+
+            switch (order.Status)
+            {
+                case OrderStatus.Confirmed:
+                    Show($"Order #{order.Id} confirmed!", "success");
+                    break;
+                case OrderStatus.Rejected:
+                    Show($"Order #{order.Id} rejected: {order.RejectionReason}", "danger");
+                    break;
+                default:
+                    Show($"Order #{order.Id} is still being processed. Check the Orders page.", "info");
+                    break;
+            }
+            await LoadProductAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or Polly.Timeout.TimeoutRejectedException)
+        {
+            Show($"Order service unavailable: {ex.Message}", "danger");
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private void Show(string text, string kind)
+    {
+        message = text;
+        messageKind = kind;
     }
 }
