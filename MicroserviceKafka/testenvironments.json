@@ -1,14 +1,10 @@
 {
-  // Visual Studio "Remote Testing": Test Explorer builds on Windows, then runs the test DLLs
-  // inside this Linux container. Needed because Smart App Control blocks locally built DLLs
-  // on the Windows host ("An Application Control policy has blocked this file").
-  // Pick "Linux (Docker)" in the Test Explorer environment drop-down.
   "version": "1",
   "environments": [
     {
       "name": "Linux (Docker)",
       "type": "docker",
-      "dockerFile": "Dockerfile.testenv"
+      "dockerImage": "mcr.microsoft.com/dotnet/sdk:10.0"
     }
   ]
 }

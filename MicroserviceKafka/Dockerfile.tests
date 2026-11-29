@@ -18,5 +18,5 @@ COPY MicroserviceKafka.ProductService.Tests/ MicroserviceKafka.ProductService.Te
 COPY MicroserviceKafka.OrderService.Tests/ MicroserviceKafka.OrderService.Tests/
 RUN dotnet build MicroserviceKafka.ProductService.Tests --no-restore && dotnet build MicroserviceKafka.OrderService.Tests --no-restore
 
-# Run both suites; fail if either fails.
-ENTRYPOINT ["sh", "-c", "dotnet test MicroserviceKafka.ProductService.Tests --no-build --logger 'console;verbosity=normal'; p=$?; dotnet test MicroserviceKafka.OrderService.Tests --no-build --logger 'console;verbosity=normal'; o=$?; exit $((p | o))"]
+# Run both suites (results also saved as .trx in ./TestResults); fail if either fails.
+ENTRYPOINT ["sh", "-c", "dotnet test MicroserviceKafka.ProductService.Tests --no-build --logger 'console;verbosity=normal' --logger 'trx;LogFileName=ProductService.Tests.trx' --results-directory /src/TestResults; p=$?; dotnet test MicroserviceKafka.OrderService.Tests --no-build --logger 'console;verbosity=normal' --logger 'trx;LogFileName=OrderService.Tests.trx' --results-directory /src/TestResults; o=$?; exit $((p | o))"]
