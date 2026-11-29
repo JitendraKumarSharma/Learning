@@ -1,0 +1,75 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - OrderProcessing/*
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - OrderProcessing/*
+
+pool:
+  vmImage: 'windows-latest'
+
+variables:
+  buildConfiguration: 'Release'
+  functionProject: 'OrderProcessing/OrderFunctions/OrderFunctions.csproj'
+  testProject: 'OrderProcessing/OrderFunctions.Tests/OrderFunctions.Tests.csproj'
+
+stages:
+  - stage: Build
+    displayName: Build and test
+    jobs:
+      - job: BuildTest
+        displayName: Restore, build, test, package
+        steps:
+          - task: UseDotNet@2
+            displayName: Install .NET 10 SDK
+            inputs:
+              packageType: sdk
+              version: '10.0.x'
+
+          - script: dotnet restore $(testProject)
+            displayName: Restore
+
+          - script: dotnet build $(testProject) -c $(buildConfiguration) --no-restore
+            displayName: Build
+
+          - script: dotnet test $(testProject) -c $(buildConfiguration) --no-build --logger trx --results-directory $(Agent.TempDirectory)/TestResults
+            displayName: Run NUnit tests
+
+          - task: PublishTestResults@2
+            displayName: Publish test results
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: '**/*.trx'
+              searchFolder: '$(Agent.TempDirectory)/TestResults'
+
+          - task: DotNetCoreCLI@2
+            displayName: Publish function app
+            inputs:
+              command: publish
+              publishWebProjects: false
+              projects: $(functionProject)
+              arguments: '-c $(buildConfiguration) -o $(Build.ArtifactStagingDirectory)/publish'
+              modifyOutputPath: false
+              zipAfterPublish: false
+
+          - task: ArchiveFiles@2
+            displayName: Zip published files
+            inputs:
+              rootFolderOrFile: '$(Build.ArtifactStagingDirectory)/publish'
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: '$(Build.ArtifactStagingDirectory)/drop/OrderFunctions-$(Build.BuildId).zip'
+
+          - publish: $(Build.ArtifactStagingDirectory)/drop
+            artifact: drop
+            displayName: Publish artifact
