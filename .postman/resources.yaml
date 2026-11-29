@@ -1,0 +1,9 @@
+# Use this workspace to collaborate
+workspace:
+  id: f2943f68-1e67-4a68-8c0b-b0b67a934a7b
+
+localResources:
+  specs:
+    - ../MicroserviceKafka/MicroserviceKafka.OrderService/obj/Debug/net10.0/EndpointInfo/MicroserviceKafka.OrderService.json
+    - ../MicroserviceKafka/MicroserviceKafka.ProductService/obj/Debug/net10.0/EndpointInfo/MicroserviceKafka.ProductService.json
+    - ../EmployeeManagementAPI/EmployeeManagementAPI/obj/Debug/net10.0/EndpointInfo/EmployeeManagementAPI.json

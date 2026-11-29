@@ -123,6 +123,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.tests
+    volumes:
+      - ./TestResults:/src/TestResults
     environment:
       TEST_SQLSERVER: "Server=sqlserver,1433;User Id=sa;Password=Dev_Passw0rd!2026;TrustServerCertificate=True"
     depends_on:
