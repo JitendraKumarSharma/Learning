@@ -73,3 +73,23 @@ stages:
           - publish: $(Build.ArtifactStagingDirectory)/drop
             artifact: drop
             displayName: Publish artifact
+  - stage: Deploy
+    displayName: Deploy to Azure
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployFunctions
+        displayName: Deploy the function app
+        environment: production
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureFunctionApp@2
+                  displayName: Deploy to Function App
+                  inputs:
+                    connectedServiceNameARM: 'azure-orders-demo'
+                    appType: functionApp
+                    appName: 'func-orders-abc123'
+                    package: '$(Pipeline.Workspace)/drop/*.zip'
+                    deploymentMethod: zipDeploy
