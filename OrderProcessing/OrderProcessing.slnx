@@ -1,3 +1,4 @@
 <Solution>
+  <Project Path="OrderFunctions.Tests/OrderFunctions.Tests.csproj" Id="e9382d0d-5d93-4bb0-b320-c33a904b92c2" />
   <Project Path="OrderFunctions/OrderFunctions.csproj" />
 </Solution>
