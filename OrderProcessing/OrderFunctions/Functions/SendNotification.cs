@@ -1,14 +1,4 @@
-﻿//using System;
-//using System.Collections.Generic;
-//using System.Text;
-
-//namespace OrderFunctions.Functions
-//{
-//    internal class SendNotification
-//    {
-//    }
-//}
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Encodings.Web;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;

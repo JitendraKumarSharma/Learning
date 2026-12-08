@@ -1,14 +1,4 @@
-﻿//using System;
-//using System.Collections.Generic;
-//using System.Text;
-
-//namespace OrderFunctions.Models
-//{
-//    internal class Order
-//    {
-//    }
-//}
-namespace OrderFunctions.Models;
+﻿namespace OrderFunctions.Models;
 
 public class OrderItem
 {
