@@ -1,14 +1,4 @@
-﻿//using System;
-//using System.Collections.Generic;
-//using System.Text;
-
-//namespace OrderFunctions.Functions
-//{
-//    internal class ProcessOrder
-//    {
-//    }
-//}
-using Microsoft.Azure.Functions.Worker;
+﻿using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
 using OrderFunctions.Models;
 using OrderFunctions.Services;
