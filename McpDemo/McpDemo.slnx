@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="MathServer/MathServer.csproj" />
+  <Project Path="McpClientApp/McpClientApp.csproj" />
+  <Project Path="WeatherServer/WeatherServer.csproj" />
+</Solution>
