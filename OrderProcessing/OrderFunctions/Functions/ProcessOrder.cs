@@ -36,7 +36,7 @@ public class ProcessOrder
         };
 
         await _orders.UpsertAsync(order);
-        _logger.LogInformation("Order {OrderId} saved to Cosmos DB, total {Total}", order.Id, order.Total);
+        _logger.LogInformation("Order {OrderId} saved to SQL DB, total {Total}", order.Id, order.Total);
 
         // This return value is sent to the Service Bus queue "order-notifications"
         return new OrderNotification
