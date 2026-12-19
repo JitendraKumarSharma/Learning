@@ -1,0 +1,75 @@
+@JwtDemo_HostAddress = https://localhost:7053
+
+
+### 1. Login as admin
+# @name adminLogin
+POST {{JwtDemo_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "Admin@123" }
+
+###
+@adminToken = {{adminLogin.response.body.$.accessToken}}
+@adminRefresh = {{adminLogin.response.body.$.refreshToken}}
+
+### 2. Login as john (normal user)
+# @name johnLogin
+POST {{JwtDemo_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "john", "password": "John@123" }
+
+###
+@johnToken = {{johnLogin.response.body.$.accessToken}}
+
+### 3. Login as kid (under 18)
+# @name kidLogin
+POST {{JwtDemo_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "kid", "password": "Kid@123" }
+
+###
+@kidToken = {{kidLogin.response.body.$.accessToken}}
+
+### Public (no token) -> 200
+GET {{JwtDemo_HostAddress}}/api/demo/public
+
+### Me, no token -> 401
+GET {{JwtDemo_HostAddress}}/api/demo/me
+
+### Me, admin token -> 200
+GET {{JwtDemo_HostAddress}}/api/demo/me
+Authorization: Bearer {{adminToken}}
+
+### Admin endpoint as admin -> 200
+GET {{JwtDemo_HostAddress}}/api/demo/admin
+Authorization: Bearer {{adminToken}}
+
+### Admin endpoint as john -> 403
+GET {{JwtDemo_HostAddress}}/api/demo/admin
+Authorization: Bearer {{johnToken}}
+
+### Staff policy as john -> 403
+GET {{JwtDemo_HostAddress}}/api/demo/staff
+Authorization: Bearer {{johnToken}}
+
+### Adult policy as john -> 200
+GET {{JwtDemo_HostAddress}}/api/demo/adults
+Authorization: Bearer {{johnToken}}
+
+### Adult policy as kid -> 403
+GET {{JwtDemo_HostAddress}}/api/demo/adults
+Authorization: Bearer {{kidToken}}
+
+### Refresh the admin token -> 200 (new tokens)
+POST {{JwtDemo_HostAddress}}/api/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{adminRefresh}}" }
+
+### Wrong password -> 401
+POST {{JwtDemo_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "wrong" }
