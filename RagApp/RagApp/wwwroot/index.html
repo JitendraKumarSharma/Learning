@@ -1,0 +1,337 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>RAG Search</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>
+        body {
+            font-family: system-ui,Segoe UI,Arial,sans-serif;
+            margin: 0;
+            background: #f5f6f8;
+            color: #1c1f23
+        }
+
+        header {
+            background: #1f2937;
+            color: #fff;
+            padding: 14px 24px;
+            font-size: 18px;
+            font-weight: 600
+        }
+
+        nav {
+            display: flex;
+            gap: 4px;
+            padding: 12px 24px 0
+        }
+
+            nav button {
+                border: 0;
+                background: #e5e7eb;
+                padding: 9px 18px;
+                border-radius: 8px 8px 0 0;
+                cursor: pointer;
+                font-size: 14px
+            }
+
+                nav button.on {
+                    background: #fff;
+                    font-weight: 600
+                }
+
+        main {
+            background: #fff;
+            margin: 0 24px 24px;
+            padding: 24px;
+            border-radius: 0 8px 8px 8px;
+            min-height: 60vh
+        }
+
+        section {
+            display: none
+        }
+
+            section.on {
+                display: block
+            }
+
+        input, textarea, select {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 9px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font: inherit;
+            margin: 4px 0 12px
+        }
+
+        textarea {
+            min-height: 70px
+        }
+
+        label {
+            font-size: 13px;
+            color: #475569;
+            font-weight: 600
+        }
+
+        button.go {
+            background: #2563eb;
+            color: #fff;
+            border: 0;
+            padding: 9px 18px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px
+        }
+
+            button.go:disabled {
+                opacity: .5
+            }
+
+        button.sm {
+            background: #e5e7eb;
+            border: 0;
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer
+        }
+
+        .card {
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 16px
+        }
+
+            .card h3 {
+                margin: 0 0 10px;
+                font-size: 15px
+            }
+
+        .msg {
+            margin: 8px 0;
+            font-size: 14px
+        }
+
+        .ok {
+            color: #15803d
+        }
+
+        .err {
+            color: #b91c1c
+        }
+
+        .answer {
+            white-space: pre-wrap;
+            background: #f8fafc;
+            border-left: 4px solid #2563eb;
+            padding: 14px;
+            margin: 16px 0;
+            border-radius: 4px
+        }
+
+        details {
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 8px 12px;
+            margin: 6px 0;
+            font-size: 14px
+        }
+
+            details pre {
+                white-space: pre-wrap;
+                font-size: 13px;
+                margin: 8px 0 0
+            }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px
+        }
+
+        td, th {
+            text-align: left;
+            padding: 8px;
+            border-bottom: 1px solid #e5e7eb;
+            vertical-align: top
+        }
+
+        .row {
+            display: flex;
+            gap: 12px
+        }
+
+            .row > * {
+                flex: 1
+            }
+    </style>
+</head>
+<body>
+    <header>RAG Search</header>
+    <nav>
+        <button class="on" data-t="ask">Ask</button>
+        <button data-t="sources">Sources</button>
+        <button data-t="settings">Settings</button>
+    </nav>
+    <main>
+
+        <section id="ask" class="on">
+            <label>Your question</label>
+            <textarea id="q" placeholder="Ask something about your documents, database or web pages..."></textarea>
+            <div class="row" style="align-items:end">
+                <div style="max-width:160px"><label>Passages to retrieve</label><input id="topk" type="number" value="5" min="1" max="20"></div>
+                <div><button class="go" id="askBtn" onclick="ask()">Ask</button></div>
+            </div>
+            <div id="askMsg" class="msg"></div>
+            <div id="answer"></div>
+        </section>
+
+        <section id="sources">
+            <div class="card">
+                <h3>1. Upload files (PDF, TXT, MD, CSV, JSON, HTML)</h3>
+                <input type="file" id="files" multiple accept=".pdf,.txt,.md,.csv,.json,.log,.xml,.html,.htm">
+                <button class="go" onclick="uploadFiles(this)">Upload &amp; index</button>
+                <div id="fileMsg" class="msg"></div>
+            </div>
+
+            <div class="card">
+                <h3>2. Web page</h3>
+                <input id="url" placeholder="https://example.com/article">
+                <button class="go" onclick="addUrl(this)">Fetch &amp; index</button>
+                <div id="urlMsg" class="msg"></div>
+            </div>
+
+            <div class="card">
+                <h3>3. Database (read-only SELECT query)</h3>
+                <div class="row">
+                    <div><label>Name</label><input id="dbName" placeholder="Customers"></div>
+                    <div>
+                        <label>Provider</label>
+                        <select id="dbProv" onchange="dbHint()">
+                            <option value="sqlite">SQLite</option>
+                            <option value="sqlserver">SQL Server</option>
+                        </select>
+                    </div>
+                </div>
+                <label>Connection string</label>
+                <input id="dbConn" placeholder="Data Source=C:\data\mydb.db">
+                <label>SELECT query (each row becomes searchable text)</label>
+                <textarea id="dbQuery" placeholder="SELECT Name, City, Notes FROM Customers"></textarea>
+                <button class="go" onclick="addDb(this)">Run query &amp; index</button>
+                <div id="dbMsg" class="msg"></div>
+            </div>
+
+            <h3>Indexed sources</h3>
+            <table>
+                <thead><tr><th>Name</th><th>Type</th><th>Chunks</th><th>Added</th><th></th></tr></thead>
+                <tbody id="srcRows"></tbody>
+            </table>
+        </section>
+
+        <section id="settings">
+            <p style="font-size:14px;color:#475569">Any OpenAI-compatible API works (OpenAI, Ollama, LM Studio, etc.).</p>
+            <button class="sm" onclick="preset('openai')">Preset: OpenAI</button>
+            <button class="sm" onclick="preset('ollama')">Preset: Ollama (local, free)</button>
+            <div style="height:12px"></div>
+            <label>Base URL</label><input id="sBase">
+            <label>API key <span id="keyState"></span></label><input id="sKey" type="password" placeholder="leave blank to keep current">
+            <label>Embedding model</label><input id="sEmb">
+            <label>Chat model</label><input id="sChat">
+            <button class="go" onclick="saveSettings()">Save</button>
+            <div id="setMsg" class="msg"></div>
+            <p class="msg" style="color:#b45309">If you change the embedding model, delete and re-add your sources.</p>
+        </section>
+
+    </main>
+    <script>const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function say(id, text, ok){ const e=$(id); e.className='msg '+(ok?'ok':'err'); e.textContent=text; }
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button,section').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); $(b.dataset.t).classList.add('on');
+  if (b.dataset.t==='sources') loadSources();
+  if (b.dataset.t==='settings') loadSettings();
+});
+
+async function api(url, opts){
+  const r = await fetch(url, opts);
+  const t = await r.text();
+  let j = null; try { j = JSON.parse(t); } catch {}
+  if (!r.ok) throw new Error((j && j.error) || t || r.statusText);
+  return j;
+}
+const postJson = (url, body) => api(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+
+async function ask(){
+  const q = $('q').value.trim(); if(!q) return;
+  $('askBtn').disabled = true; say('askMsg','Searching and thinking...',true); $('answer').innerHTML='';
+  try{
+    const r = await postJson('/api/ask', {question:q, topK:+$('topk').value||5});
+    say('askMsg','',true);
+    $('answer').innerHTML = '<div class="answer">'+esc(r.answer)+'</div><h3>Sources</h3>' +
+      r.sources.map(s => `<details><summary>[${s.n}] ${esc(s.label)} &middot; score ${s.score.toFixed(3)}</summary><pre>${esc(s.text)}</pre></details>`).join('');
+  }catch(e){ say('askMsg', e.message, false); }
+  $('askBtn').disabled = false;
+}
+
+async function uploadFiles(btn){
+  const files = $('files').files; if(!files.length) return say('fileMsg','Choose at least one file.',false);
+  const fd = new FormData(); for (const f of files) fd.append('files', f);
+  btn.disabled = true; say('fileMsg','Indexing... (large PDFs can take a while)',true);
+  try{
+    const r = await api('/api/sources/file', {method:'POST', body:fd});
+    say('fileMsg','Done: '+r.map(x=>`${x.file} (${x.chunks} chunks)`).join(', '), true);
+    $('files').value=''; loadSources();
+  }catch(e){ say('fileMsg', e.message, false); }
+  btn.disabled = false;
+}
+async function addUrl(btn){
+  btn.disabled = true; say('urlMsg','Fetching and indexing...',true);
+  try{ const r = await postJson('/api/sources/url',{url:$('url').value.trim()});
+       say('urlMsg',`Done: ${r.chunks} chunks`,true); $('url').value=''; loadSources();
+  }catch(e){ say('urlMsg', e.message, false); }
+  btn.disabled = false;
+}
+async function addDb(btn){
+  btn.disabled = true; say('dbMsg','Running query and indexing...',true);
+  try{ const r = await postJson('/api/sources/database',{name:$('dbName').value.trim()||'Database',
+         provider:$('dbProv').value, connectionString:$('dbConn').value.trim(), query:$('dbQuery').value});
+       say('dbMsg',`Done: ${r.chunks} chunks`,true); loadSources();
+  }catch(e){ say('dbMsg', e.message, false); }
+  btn.disabled = false;
+}
+function dbHint(){
+  $('dbConn').placeholder = $('dbProv').value==='sqlite'
+    ? 'Data Source=C:\\data\\mydb.db'
+    : 'Server=localhost;Database=MyDb;Trusted_Connection=True;TrustServerCertificate=True';
+}
+async function loadSources(){
+  const rows = await api('/api/sources');
+  $('srcRows').innerHTML = rows.map(s => `<tr><td>${esc(s.name)}<div style="color:#64748b;font-size:12px">${esc(s.detail).slice(0,90)}</div></td>
+    <td>${esc(s.type)}</td><td>${s.chunks}</td><td>${esc(s.created)}</td>
+    <td><button class="sm" onclick="del(${s.id})">Delete</button></td></tr>`).join('') || '<tr><td colspan=5>Nothing indexed yet.</td></tr>';
+}
+async function del(id){ if(!confirm('Delete this source?')) return; await api('/api/sources/'+id,{method:'DELETE'}); loadSources(); }
+
+async function loadSettings(){
+  const s = await api('/api/settings');
+  $('sBase').value=s.baseUrl; $('sEmb').value=s.embeddingModel; $('sChat').value=s.chatModel;
+  $('keyState').textContent = s.apiKeySet ? '(saved)' : '(not set)';
+}
+function preset(p){
+  if(p==='openai'){ $('sBase').value='https://api.openai.com/v1'; $('sEmb').value='text-embedding-3-small'; $('sChat').value='gpt-4o-mini'; }
+  else { $('sBase').value='http://localhost:11434/v1'; $('sEmb').value='nomic-embed-text'; $('sChat').value='llama3.1'; $('sKey').value='ollama'; }
+}
+async function saveSettings(){
+  try{ await api('/api/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        baseUrl:$('sBase').value, apiKey:$('sKey').value, embeddingModel:$('sEmb').value, chatModel:$('sChat').value})});
+       say('setMsg','Saved.',true); $('sKey').value=''; loadSettings();
+  }catch(e){ say('setMsg', e.message, false); }
+}
+loadSettings();</script>
+</body>
+</html>
