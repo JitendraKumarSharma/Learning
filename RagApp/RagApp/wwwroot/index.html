@@ -246,13 +246,13 @@
         </section>
 
     </main>
-    <script>const $ = id => document.getElementById(id);
+    <script>const byId = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function say(id, text, ok){ const e=$(id); e.className='msg '+(ok?'ok':'err'); e.textContent=text; }
+function say(id, text, ok){ const e=byId(id); e.className='msg '+(ok?'ok':'err'); e.textContent=text; }
 
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button,section').forEach(x => x.classList.remove('on'));
-  b.classList.add('on'); $(b.dataset.t).classList.add('on');
+  b.classList.add('on'); byId(b.dataset.t).classList.add('on');
   if (b.dataset.t==='sources') loadSources();
   if (b.dataset.t==='settings') loadSettings();
 });
@@ -267,51 +267,51 @@ async function api(url, opts){
 const postJson = (url, body) => api(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
 
 async function ask(){
-  const q = $('q').value.trim(); if(!q) return;
-  $('askBtn').disabled = true; say('askMsg','Searching and thinking...',true); $('answer').innerHTML='';
+  const q = byId('q').value.trim(); if(!q) return;
+  byId('askBtn').disabled = true; say('askMsg','Searching and thinking...',true); byId('answer').innerHTML='';
   try{
-    const r = await postJson('/api/ask', {question:q, topK:+$('topk').value||5});
+    const r = await postJson('/api/ask', {question:q, topK:+byId('topk').value||5});
     say('askMsg','',true);
-    $('answer').innerHTML = '<div class="answer">'+esc(r.answer)+'</div><h3>Sources</h3>' +
+    byId('answer').innerHTML = '<div class="answer">'+esc(r.answer)+'</div><h3>Sources</h3>' +
       r.sources.map(s => `<details><summary>[${s.n}] ${esc(s.label)} &middot; score ${s.score.toFixed(3)}</summary><pre>${esc(s.text)}</pre></details>`).join('');
   }catch(e){ say('askMsg', e.message, false); }
-  $('askBtn').disabled = false;
+  byId('askBtn').disabled = false;
 }
 
 async function uploadFiles(btn){
-  const files = $('files').files; if(!files.length) return say('fileMsg','Choose at least one file.',false);
+  const files = byId('files').files; if(!files.length) return say('fileMsg','Choose at least one file.',false);
   const fd = new FormData(); for (const f of files) fd.append('files', f);
   btn.disabled = true; say('fileMsg','Indexing... (large PDFs can take a while)',true);
   try{
     const r = await api('/api/sources/file', {method:'POST', body:fd});
     say('fileMsg','Done: '+r.map(x=>`${x.file} (${x.chunks} chunks)`).join(', '), true);
-    $('files').value=''; loadSources();
+    byId('files').value=''; loadSources();
   }catch(e){ say('fileMsg', e.message, false); }
   btn.disabled = false;
 }
 async function addUrl(btn){
   btn.disabled = true; say('urlMsg','Fetching and indexing...',true);
-  try{ const r = await postJson('/api/sources/url',{url:$('url').value.trim()});
-       say('urlMsg',`Done: ${r.chunks} chunks`,true); $('url').value=''; loadSources();
+  try{ const r = await postJson('/api/sources/url',{url:byId('url').value.trim()});
+       say('urlMsg',`Done: ${r.chunks} chunks`,true); byId('url').value=''; loadSources();
   }catch(e){ say('urlMsg', e.message, false); }
   btn.disabled = false;
 }
 async function addDb(btn){
   btn.disabled = true; say('dbMsg','Running query and indexing...',true);
-  try{ const r = await postJson('/api/sources/database',{name:$('dbName').value.trim()||'Database',
-         provider:$('dbProv').value, connectionString:$('dbConn').value.trim(), query:$('dbQuery').value});
+  try{ const r = await postJson('/api/sources/database',{name:byId('dbName').value.trim()||'Database',
+         provider:byId('dbProv').value, connectionString:byId('dbConn').value.trim(), query:byId('dbQuery').value});
        say('dbMsg',`Done: ${r.chunks} chunks`,true); loadSources();
   }catch(e){ say('dbMsg', e.message, false); }
   btn.disabled = false;
 }
 function dbHint(){
-  $('dbConn').placeholder = $('dbProv').value==='sqlite'
+  byId('dbConn').placeholder = byId('dbProv').value==='sqlite'
     ? 'Data Source=C:\\data\\mydb.db'
     : 'Server=localhost;Database=MyDb;Trusted_Connection=True;TrustServerCertificate=True';
 }
 async function loadSources(){
   const rows = await api('/api/sources');
-  $('srcRows').innerHTML = rows.map(s => `<tr><td>${esc(s.name)}<div style="color:#64748b;font-size:12px">${esc(s.detail).slice(0,90)}</div></td>
+  byId('srcRows').innerHTML = rows.map(s => `<tr><td>${esc(s.name)}<div style="color:#64748b;font-size:12px">${esc(s.detail).slice(0,90)}</div></td>
     <td>${esc(s.type)}</td><td>${s.chunks}</td><td>${esc(s.created)}</td>
     <td><button class="sm" onclick="del(${s.id})">Delete</button></td></tr>`).join('') || '<tr><td colspan=5>Nothing indexed yet.</td></tr>';
 }
@@ -319,17 +319,17 @@ async function del(id){ if(!confirm('Delete this source?')) return; await api('/
 
 async function loadSettings(){
   const s = await api('/api/settings');
-  $('sBase').value=s.baseUrl; $('sEmb').value=s.embeddingModel; $('sChat').value=s.chatModel;
-  $('keyState').textContent = s.apiKeySet ? '(saved)' : '(not set)';
+  byId('sBase').value=s.baseUrl; byId('sEmb').value=s.embeddingModel; byId('sChat').value=s.chatModel;
+  byId('keyState').textContent = s.apiKeySet ? '(saved)' : '(not set)';
 }
 function preset(p){
-  if(p==='openai'){ $('sBase').value='https://api.openai.com/v1'; $('sEmb').value='text-embedding-3-small'; $('sChat').value='gpt-4o-mini'; }
-  else { $('sBase').value='http://localhost:11434/v1'; $('sEmb').value='nomic-embed-text'; $('sChat').value='llama3.1'; $('sKey').value='ollama'; }
+  if(p==='openai'){ byId('sBase').value='https://api.openai.com/v1'; byId('sEmb').value='text-embedding-3-small'; byId('sChat').value='gpt-4o-mini'; }
+  else { byId('sBase').value='http://localhost:11434/v1'; byId('sEmb').value='nomic-embed-text'; byId('sChat').value='llama3.1'; byId('sKey').value='ollama'; }
 }
 async function saveSettings(){
   try{ await api('/api/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-        baseUrl:$('sBase').value, apiKey:$('sKey').value, embeddingModel:$('sEmb').value, chatModel:$('sChat').value})});
-       say('setMsg','Saved.',true); $('sKey').value=''; loadSettings();
+        baseUrl:byId('sBase').value, apiKey:byId('sKey').value, embeddingModel:byId('sEmb').value, chatModel:byId('sChat').value})});
+       say('setMsg','Saved.',true); byId('sKey').value=''; loadSettings();
   }catch(e){ say('setMsg', e.message, false); }
 }
 loadSettings();</script>
