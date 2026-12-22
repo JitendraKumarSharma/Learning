@@ -1,0 +1,78 @@
+{
+  "info": {
+    "name": "Order-Payment Circuit Breaker",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Create order",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:5001/api/orders",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{ \"amount\": 499.00 }",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "2. Circuit state",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:5001/api/circuit",
+        "header": []
+      }
+    },
+    {
+      "name": "3. Payment - set Failing",
+      "request": {
+        "method": "PUT",
+        "url": "http://localhost:5002/api/simulator/mode/Failing",
+        "header": []
+      }
+    },
+    {
+      "name": "4. Payment - set Slow",
+      "request": {
+        "method": "PUT",
+        "url": "http://localhost:5002/api/simulator/mode/Slow",
+        "header": []
+      }
+    },
+    {
+      "name": "5. Payment - set Healthy",
+      "request": {
+        "method": "PUT",
+        "url": "http://localhost:5002/api/simulator/mode/Healthy",
+        "header": []
+      }
+    },
+    {
+      "name": "6. Payment - request count",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:5002/api/simulator",
+        "header": []
+      }
+    },
+    {
+      "name": "7. Payment - reset count",
+      "request": {
+        "method": "POST",
+        "url": "http://localhost:5002/api/simulator/reset-count",
+        "header": []
+      }
+    }
+  ]
+}
