@@ -19,9 +19,9 @@ public class Db
     {
         using var c = Open();
         Exec(c, @"
-CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS sources(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, type TEXT, detail TEXT, created TEXT);
-CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER, label TEXT, text TEXT, embedding BLOB);");
+            CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS sources(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, type TEXT, detail TEXT, created TEXT);
+            CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER, label TEXT, text TEXT, embedding BLOB);");
     }
 
     public SqliteConnection Open()
