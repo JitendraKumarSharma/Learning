@@ -1,58 +1,113 @@
 ﻿using System.Data.Common;
 using System.Net;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
-using Microsoft.Data.Sqlite;
+using Npgsql;
+using NpgsqlTypes;
+using Pgvector;
+using Pgvector.Npgsql;
 using UglyToad.PdfPig;
 
 public record AppSettings(string BaseUrl, string ApiKey, string EmbeddingModel, string ChatModel);
 public record Hit(long Id, string Source, string Label, string Text, float Score);
 
-// ---------- Storage (SQLite file: rag.db) ----------
+// ---------- Storage (PostgreSQL + pgvector) ----------
 public class Db
 {
-    const string Cs = "Data Source=rag.db";
+    public NpgsqlDataSource DataSource { get; }
+    readonly HashSet<int> indexedDims = new();
+    readonly object indexLock = new();
 
-    public Db()
+    public Db(IConfiguration config)
     {
+        var cs = config.GetConnectionString("Postgres")
+                 ?? throw new InvalidOperationException("Missing ConnectionStrings:Postgres in appsettings.json.");
+
+        EnsureDatabase(cs);
+
+        // The extension must exist before the data source loads the 'vector' type.
+        using (var boot = new NpgsqlConnection(cs))
+        {
+            boot.Open();
+            Exec(boot, "CREATE EXTENSION IF NOT EXISTS vector");
+        }
+
+        var b = new NpgsqlDataSourceBuilder(cs);
+        b.UseVector();
+        DataSource = b.Build();
+
         using var c = Open();
         Exec(c, @"
-            CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
-            CREATE TABLE IF NOT EXISTS sources(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, type TEXT, detail TEXT, created TEXT);
-            CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER, label TEXT, text TEXT, embedding BLOB);");
+            CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS sources(
+                id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, detail TEXT NOT NULL,
+                created TIMESTAMPTZ NOT NULL DEFAULT now());
+            -- Dimension is not fixed: different embedding models produce different sizes.
+            -- 'dims' restricts search to vectors from a compatible model and enables per-dimension HNSW indexes.
+            CREATE TABLE IF NOT EXISTS chunks(
+                id BIGSERIAL PRIMARY KEY,
+                source_id BIGINT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+                label TEXT NOT NULL, text TEXT NOT NULL,
+                dims INT NOT NULL, embedding vector NOT NULL);
+            CREATE INDEX IF NOT EXISTS chunks_source_idx ON chunks(source_id);");
+
+        var dims = new List<int>();
+        using (var cmd = new NpgsqlCommand("SELECT DISTINCT dims FROM chunks", c))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) dims.Add(r.GetInt32(0));
+        foreach (var d in dims) EnsureVectorIndex(c, d);
     }
 
-    public SqliteConnection Open()
+    // Create the target database (e.g. 'ragapp') on first run, via the server's default 'postgres' database.
+    static void EnsureDatabase(string cs)
     {
-        var c = new SqliteConnection(Cs);
+        var target = new NpgsqlConnectionStringBuilder(cs);
+        var dbName = target.Database;
+        if (string.IsNullOrEmpty(dbName)) return;
+        using var c = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(cs) { Database = "postgres", Pooling = false }.ToString());
         c.Open();
-        return c;
+        using var check = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname=@n", c);
+        check.Parameters.AddWithValue("n", dbName);
+        if (check.ExecuteScalar() is null)
+            Exec(c, $"CREATE DATABASE \"{dbName.Replace("\"", "\"\"")}\"");
     }
 
-    public static void Exec(SqliteConnection c, string sql, params (string, object?)[] ps)
+    public NpgsqlConnection Open() => DataSource.OpenConnection();
+
+    // HNSW needs a fixed dimension, so build a partial expression index per dimension in use.
+    // Queries use the same expression (embedding::vector(N)) and predicate (dims = N) to hit it.
+    public void EnsureVectorIndex(NpgsqlConnection c, int dims)
     {
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = sql;
+        if (dims is <= 0 or > 2000) return; // HNSW on 'vector' supports up to 2000 dims; larger falls back to exact scan
+        lock (indexLock)
+        {
+            if (indexedDims.Contains(dims)) return;
+            Exec(c, $"CREATE INDEX IF NOT EXISTS chunks_embedding_{dims}_hnsw ON chunks " +
+                    $"USING hnsw ((embedding::vector({dims})) vector_cosine_ops) WHERE dims = {dims}");
+            indexedDims.Add(dims);
+        }
+    }
+
+    public static void Exec(NpgsqlConnection c, string sql, params (string, object?)[] ps)
+    {
+        using var cmd = new NpgsqlCommand(sql, c);
         foreach (var (k, v) in ps) cmd.Parameters.AddWithValue(k, v ?? DBNull.Value);
         cmd.ExecuteNonQuery();
     }
 
     public string? Get(string key)
     {
-        using var c = Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT value FROM settings WHERE key=$k";
-        cmd.Parameters.AddWithValue("$k", key);
+        using var cmd = DataSource.CreateCommand("SELECT value FROM settings WHERE key=@k");
+        cmd.Parameters.AddWithValue("k", key);
         return cmd.ExecuteScalar() as string;
     }
 
     public void Set(string key, string value)
     {
         using var c = Open();
-        Exec(c, "INSERT INTO settings(key,value) VALUES($k,$v) ON CONFLICT(key) DO UPDATE SET value=$v",
-            ("$k", key), ("$v", value));
+        Exec(c, "INSERT INTO settings(key,value) VALUES(@k,@v) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",
+            ("k", key), ("v", value));
     }
 
     public AppSettings GetSettings() => new(
@@ -67,15 +122,18 @@ public class LlmClient
 {
     readonly Db db;
     readonly HttpClient http;
+    readonly TimeSpan timeout;
 
-    public LlmClient(Db db, IHttpClientFactory f)
+    public LlmClient(Db db, IHttpClientFactory f, IConfiguration config)
     {
         this.db = db;
+        // Local models on CPU (e.g. an 8B model in Ollama) can take minutes per answer.
+        timeout = TimeSpan.FromMinutes(config.GetValue("Llm:TimeoutMinutes", 15.0));
         http = f.CreateClient();
-        http.Timeout = TimeSpan.FromMinutes(5);
+        http.Timeout = Timeout.InfiniteTimeSpan; // enforced per request below, so the error can be explained
     }
 
-    async Task<JsonDocument> PostAsync(string path, object body)
+    async Task<JsonDocument> PostAsync(string path, object body, CancellationToken ct)
     {
         var s = db.GetSettings();
         using var req = new HttpRequestMessage(HttpMethod.Post, s.BaseUrl.TrimEnd('/') + path)
@@ -84,21 +142,40 @@ public class LlmClient
         };
         if (!string.IsNullOrWhiteSpace(s.ApiKey))
             req.Headers.Authorization = new("Bearer", s.ApiKey);
-        using var resp = await http.SendAsync(req);
-        var txt = await resp.Content.ReadAsStringAsync();
+
+        // Cancel when the timeout elapses OR the caller (e.g. the browser request) is aborted,
+        // so a slow local model stops working instead of computing an answer nobody will read.
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(timeout);
+        HttpResponseMessage resp;
+        string txt;
+        try
+        {
+            resp = await http.SendAsync(req, cts.Token);
+            txt = await resp.Content.ReadAsStringAsync(cts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            var model = path.Contains("embeddings") ? s.EmbeddingModel : s.ChatModel;
+            throw new TimeoutException(
+                $"The model '{model}' at {s.BaseUrl} did not answer within {timeout.TotalMinutes:0.#} minutes. " +
+                "On a CPU-only machine, choose a smaller model in Settings (e.g. llama3.2:3b), ask with fewer " +
+                "passages (Top K), or raise Llm:TimeoutMinutes in appsettings.json.");
+        }
+        using var _ = resp;
         if (!resp.IsSuccessStatusCode)
             throw new Exception($"LLM API error {(int)resp.StatusCode}: {txt}");
         return JsonDocument.Parse(txt);
     }
 
-    public async Task<List<float[]>> EmbedAsync(IReadOnlyList<string> inputs)
+    public async Task<List<float[]>> EmbedAsync(IReadOnlyList<string> inputs, CancellationToken ct = default)
     {
         var model = db.GetSettings().EmbeddingModel;
         var result = new List<float[]>();
         for (int i = 0; i < inputs.Count; i += 64)
         {
             var batch = inputs.Skip(i).Take(64).ToArray();
-            using var doc = await PostAsync("/embeddings", new { model, input = batch });
+            using var doc = await PostAsync("/embeddings", new { model, input = batch }, ct);
             foreach (var item in doc.RootElement.GetProperty("data").EnumerateArray())
             {
                 var v = item.GetProperty("embedding").EnumerateArray().Select(x => x.GetSingle()).ToArray();
@@ -110,7 +187,7 @@ public class LlmClient
         return result;
     }
 
-    public async Task<string> ChatAsync(string system, string user)
+    public async Task<string> ChatAsync(string system, string user, CancellationToken ct = default)
     {
         var model = db.GetSettings().ChatModel;
         using var doc = await PostAsync("/chat/completions", new
@@ -122,7 +199,7 @@ public class LlmClient
                 new { role = "system", content = system },
                 new { role = "user", content = user }
             }
-        });
+        }, ct);
         return doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "";
     }
 }
@@ -172,31 +249,35 @@ public class Ingestor
 
         var vectors = await llm.EmbedAsync(chunks.Select(c => c.text).ToList());
 
-        using var conn = db.Open();
-        using var tx = conn.BeginTransaction();
+        await using var conn = await db.DataSource.OpenConnectionAsync();
+        db.EnsureVectorIndex(conn, vectors[0].Length);
+        await using var tx = await conn.BeginTransactionAsync();
         long sid;
-        using (var cmd = conn.CreateCommand())
+        await using (var cmd = new NpgsqlCommand(
+            "INSERT INTO sources(name,type,detail) VALUES(@n,@t,@d) RETURNING id", conn, tx))
         {
-            cmd.Transaction = tx;
-            cmd.CommandText = "INSERT INTO sources(name,type,detail,created) VALUES($n,$t,$d,$c); SELECT last_insert_rowid();";
-            cmd.Parameters.AddWithValue("$n", name);
-            cmd.Parameters.AddWithValue("$t", type);
-            cmd.Parameters.AddWithValue("$d", detail);
-            cmd.Parameters.AddWithValue("$c", DateTime.UtcNow.ToString("u"));
-            sid = (long)cmd.ExecuteScalar()!;
+            cmd.Parameters.AddWithValue("n", name);
+            cmd.Parameters.AddWithValue("t", type);
+            cmd.Parameters.AddWithValue("d", detail);
+            sid = (long)(await cmd.ExecuteScalarAsync())!;
         }
-        for (int i = 0; i < chunks.Count; i++)
+
+        // Binary COPY is much faster than row-by-row INSERTs for large documents.
+        await using (var w = await conn.BeginBinaryImportAsync(
+            "COPY chunks(source_id,label,text,dims,embedding) FROM STDIN (FORMAT BINARY)"))
         {
-            using var cmd = conn.CreateCommand();
-            cmd.Transaction = tx;
-            cmd.CommandText = "INSERT INTO chunks(source_id,label,text,embedding) VALUES($s,$l,$t,$e)";
-            cmd.Parameters.AddWithValue("$s", sid);
-            cmd.Parameters.AddWithValue("$l", chunks[i].label);
-            cmd.Parameters.AddWithValue("$t", chunks[i].text);
-            cmd.Parameters.AddWithValue("$e", MemoryMarshal.AsBytes(vectors[i].AsSpan()).ToArray());
-            cmd.ExecuteNonQuery();
+            for (int i = 0; i < chunks.Count; i++)
+            {
+                await w.StartRowAsync();
+                await w.WriteAsync(sid, NpgsqlDbType.Bigint);
+                await w.WriteAsync(chunks[i].label, NpgsqlDbType.Text);
+                await w.WriteAsync(chunks[i].text, NpgsqlDbType.Text);
+                await w.WriteAsync(vectors[i].Length, NpgsqlDbType.Integer);
+                await w.WriteAsync(new Vector(vectors[i]));
+            }
+            await w.CompleteAsync();
         }
-        tx.Commit();
+        await tx.CommitAsync();
         return chunks.Count;
     }
 
@@ -240,8 +321,11 @@ public class Ingestor
             throw new ArgumentException("Only a single SELECT query is allowed.");
 
         DbConnection conn;
-        if (provider == "sqlserver") conn = new SqlConnection(connStr);
-        else conn = new SqliteConnection(new SqliteConnectionStringBuilder(connStr) { Mode = SqliteOpenMode.ReadOnly }.ToString());
+        if (provider == "postgres")
+            conn = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(connStr)
+                { Options = "-c default_transaction_read_only=on" }.ToString());
+        else if (provider == "sqlserver") conn = new SqlConnection(connStr);
+        else throw new ArgumentException($"Unsupported provider '{provider}'. Use 'postgres' or 'sqlserver'.");
 
         var pieces = new List<(string, string)>();
         using (conn)
@@ -280,26 +364,25 @@ public class Ingestor
         return Regex.Replace(html, @"\s+", " ").Trim();
     }
 
-    public async Task<List<Hit>> SearchAsync(string question, int k)
+    public async Task<List<Hit>> SearchAsync(string question, int k, CancellationToken ct = default)
     {
-        var qv = (await llm.EmbedAsync(new[] { question }))[0];
-        var pq = new PriorityQueue<Hit, float>();
-        using var conn = db.Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT c.id, s.name, c.label, c.text, c.embedding FROM chunks c JOIN sources s ON s.id=c.source_id";
-        using var r = cmd.ExecuteReader();
-        while (r.Read())
-        {
-            var emb = MemoryMarshal.Cast<byte, float>(r.GetFieldValue<byte[]>(4).AsSpan());
-            if (emb.Length != qv.Length) continue; // embedded with a different model
-            float score = 0;
-            for (int i = 0; i < qv.Length; i++) score += qv[i] * emb[i];
-            pq.Enqueue(new Hit(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), score), score);
-            if (pq.Count > k) pq.Dequeue();
-        }
+        var qv = (await llm.EmbedAsync(new[] { question }, ct))[0];
+        var dims = qv.Length; // an int from our own code, safe to inline into SQL
+        // <=> is cosine distance; score = 1 - distance (= dot product, since vectors are normalized).
+        // Only chunks with the same dimension (i.e. a compatible embedding model) are searched,
+        // and the expression/predicate match the per-dimension HNSW index.
+        await using var cmd = db.DataSource.CreateCommand($@"
+            SELECT c.id, s.name, c.label, c.text, 1 - (c.embedding::vector({dims}) <=> @q) AS score
+            FROM chunks c JOIN sources s ON s.id = c.source_id
+            WHERE c.dims = {dims}
+            ORDER BY c.embedding::vector({dims}) <=> @q
+            LIMIT @k");
+        cmd.Parameters.AddWithValue("q", new Vector(qv));
+        cmd.Parameters.AddWithValue("k", k);
+        await using var r = await cmd.ExecuteReaderAsync();
         var res = new List<Hit>();
-        while (pq.Count > 0) res.Add(pq.Dequeue());
-        res.Reverse();
+        while (await r.ReadAsync())
+            res.Add(new Hit(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), (float)r.GetDouble(4)));
         return res;
     }
 }
