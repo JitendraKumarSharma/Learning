@@ -211,13 +211,13 @@
                     <div>
                         <label>Provider</label>
                         <select id="dbProv" onchange="dbHint()">
-                            <option value="sqlite">SQLite</option>
+                            <option value="postgres">PostgreSQL</option>
                             <option value="sqlserver">SQL Server</option>
                         </select>
                     </div>
                 </div>
                 <label>Connection string</label>
-                <input id="dbConn" placeholder="Data Source=C:\data\mydb.db">
+                <input id="dbConn" placeholder="Host=localhost;Database=mydb;Username=postgres;Password=secret">
                 <label>SELECT query (each row becomes searchable text)</label>
                 <textarea id="dbQuery" placeholder="SELECT Name, City, Notes FROM Customers"></textarea>
                 <button class="go" onclick="addDb(this)">Run query &amp; index</button>
@@ -287,16 +287,28 @@ async function ask() {
             const q = byId('q').value.trim();
     if (!q) return;
     byId('askBtn').disabled = true;
-    say('askMsg', 'Searching and thinking...', true);
     byId('answer').innerHTML = '';
+
+    // Local models on CPU can take a while (especially the first question, while the model loads),
+    // so show elapsed time to make it clear the app is still working.
+    const started = Date.now();
+    const tick = () => {
+        const s = Math.round((Date.now() - started) / 1000);
+        say('askMsg', `Searching and thinking... ${s}s` +
+            (s >= 30 ? ' (the model may still be loading; local models on CPU can take a few minutes)' : ''), true);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
 
     try {
         const r = await postJson('/api/ask', { question: q, topK: +byId('topk').value || 5 });
-        say('askMsg', '', true);
+        say('askMsg', `Answered in ${Math.round((Date.now() - started) / 1000)}s`, true);
         byId('answer').innerHTML = '<div class="answer">' + esc(r.answer) + '</div><h3>Sources</h3>' +
             r.sources.map(s => `<details><summary>[${s.n}] ${esc(s.label)} &middot; score ${s.score.toFixed(3)}</summary><pre>${esc(s.text)}</pre></details>`).join('');
     } catch (e) {
         say('askMsg', e.message, false);
+    } finally {
+        clearInterval(timer);
     }
     byId('askBtn').disabled = false;
 }
@@ -346,9 +358,10 @@ async function addDb(btn) {
 }
 
 function dbHint() {
-    byId('dbConn').placeholder = byId('dbProv').value === 'sqlite'
-        ? 'Data Source=C:\\data\\mydb.db'
-        : 'Server=localhost;Database=MyDb;Trusted_Connection=True;TrustServerCertificate=True';
+    byId('dbConn').placeholder = {
+        sqlserver: 'Server=localhost;Database=MyDb;Trusted_Connection=True;TrustServerCertificate=True',
+        postgres: 'Host=localhost;Database=mydb;Username=postgres;Password=secret'
+    }[byId('dbProv').value];
 }
 
 async function loadSources() {
@@ -366,7 +379,6 @@ async function del(id) {
 }
 
 async function loadSettings() {
-    debugger
     const s = await api('/api/settings');
     byId('sBase').value = s.baseUrl;
     byId('sEmb').value = s.embeddingModel;

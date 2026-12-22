@@ -36,24 +36,26 @@ app.MapPut("/api/settings", (SettingsReq r, Db db) =>
 });
 
 // ----- Sources -----
-app.MapGet("/api/sources", (Db db) =>
+app.MapGet("/api/sources", async (Db db) =>
 {
-    using var c = db.Open();
-    using var cmd = c.CreateCommand();
-    cmd.CommandText = @"SELECT s.id, s.name, s.type, s.detail, s.created, COUNT(c.id)
-                        FROM sources s LEFT JOIN chunks c ON c.source_id=s.id GROUP BY s.id ORDER BY s.id DESC";
-    using var r = cmd.ExecuteReader();
+    await using var cmd = db.DataSource.CreateCommand(
+        @"SELECT s.id, s.name, s.type, s.detail, s.created, COUNT(c.id)
+          FROM sources s LEFT JOIN chunks c ON c.source_id=s.id GROUP BY s.id ORDER BY s.id DESC");
+    await using var r = await cmd.ExecuteReaderAsync();
     var list = new List<object>();
-    while (r.Read())
-        list.Add(new { id = r.GetInt64(0), name = r.GetString(1), type = r.GetString(2), detail = r.GetString(3), created = r.GetString(4), chunks = r.GetInt32(5) });
+    while (await r.ReadAsync())
+        list.Add(new
+        {
+            id = r.GetInt64(0), name = r.GetString(1), type = r.GetString(2), detail = r.GetString(3),
+            created = r.GetFieldValue<DateTime>(4).ToString("u"), chunks = r.GetInt64(5)
+        });
     return list;
 });
 
 app.MapDelete("/api/sources/{id:long}", (long id, Db db) =>
 {
     using var c = db.Open();
-    Db.Exec(c, "DELETE FROM chunks WHERE source_id=$i", ("$i", id));
-    Db.Exec(c, "DELETE FROM sources WHERE id=$i", ("$i", id));
+    Db.Exec(c, "DELETE FROM sources WHERE id=@i", ("i", id)); // chunks removed via ON DELETE CASCADE
     return Results.Ok();
 });
 
@@ -79,9 +81,9 @@ app.MapPost("/api/sources/database", async (DbReq r, Ingestor ing) =>
     Results.Ok(new { chunks = await ing.IngestDatabaseAsync(r.Name, r.Provider, r.ConnectionString, r.Query) }));
 
 // ----- Ask -----
-app.MapPost("/api/ask", async (AskReq r, Ingestor ing, LlmClient llm) =>
+app.MapPost("/api/ask", async (AskReq r, Ingestor ing, LlmClient llm, CancellationToken ct) =>
 {
-    var hits = await ing.SearchAsync(r.Question, Math.Clamp(r.TopK ?? 5, 1, 20));
+    var hits = await ing.SearchAsync(r.Question, Math.Clamp(r.TopK ?? 5, 1, 20), ct);
     if (hits.Count == 0)
         return Results.Ok(new { answer = "No indexed content yet. Add sources first.", sources = Array.Empty<object>() });
 
@@ -90,7 +92,7 @@ app.MapPost("/api/ask", async (AskReq r, Ingestor ing, LlmClient llm) =>
                  "Always reply with a complete sentence that states the answer itself (names, numbers, prices), " +
                  "then add citations like [1] or [2] at the end. Never reply with only a citation. " +
                  "If the answer is not in the context, say you don't know.";
-    var answer = await llm.ChatAsync(system, $"Context:\n{context}\n\nQuestion: {r.Question}");
+    var answer = await llm.ChatAsync(system, $"Context:\n{context}\n\nQuestion: {r.Question}", ct);
     return Results.Ok(new
     {
         answer,

@@ -1,0 +1,7 @@
+# Local SQLite files (app now uses PostgreSQL)
+*.db
+*.db-journal
+
+# Build output
+bin/
+obj/
