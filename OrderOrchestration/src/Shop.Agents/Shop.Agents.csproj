@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Shop.Orders/Shop.Orders.csproj" />
+    <ProjectReference Include="../Shop.Storage/Shop.Storage.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="knowledge/*.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

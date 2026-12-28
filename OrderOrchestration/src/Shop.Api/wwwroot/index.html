@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: .5rem; border-bottom: 1px solid #ddd; text-align: left; }
+  .num { text-align: right; }
+  label { display: block; margin-top: 1rem; }
+  input { width: 100%; box-sizing: border-box; padding: .5rem; font: inherit; }
+  button { margin: 1rem .5rem 0 0; padding: .5rem 1.25rem; font: inherit; cursor: pointer; }
+  .turn { border-top: 1px solid #ddd; padding: .75rem 0; }
+  .turn p { margin: .25rem 0; white-space: pre-line; overflow-wrap: anywhere; }
+  .customer { font-weight: 600; }
+  .note { color: #595959; font-size: .9rem; }
+  .ok { color: #176b2c; }
+  .error { color: #b00020; }
+  li { margin-bottom: .5rem; white-space: pre-line; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Shop</h1>
+
+<h2>Products</h2>
+<table>
+  <thead><tr><th>Product</th><th class="num">Price (INR)</th><th class="num">Stock</th></tr></thead>
+  <tbody id="products"><tr><td colspan="3">Loading…</td></tr></tbody>
+</table>
+
+<section id="restock" hidden>
+  <h2>Restock proposals</h2>
+  <p class="note">The restock agent noticed low stock and suggests these purchases. Nothing changes until you approve.</p>
+  <div id="proposals"></div>
+</section>
+
+<h2>Ask or order</h2>
+<div id="log" role="log"></div>
+<form id="order">
+  <label>Email <input id="email" type="email" required autocomplete="email"></label>
+  <label>Message <input id="prompt" required maxlength="500" autocomplete="off" placeholder="order 2 abc and 3 xyz, or: can I return an item?"></label>
+  <button>Send</button><button type="button" id="fresh">New conversation</button>
+</form>
+
+<script>
+  const $ = id => document.getElementById(id);
+  let conversationId = localStorage.getItem("conversation");
+  let busy = false;
+
+  function element(tag, text = "", className = "") {
+    const e = document.createElement(tag);
+    e.textContent = text;
+    e.className = className;
+    return e;
+  }
+
+  async function getJson(url, options) {
+    const response = await fetch(url, options);
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.messages?.join("\n") ?? `HTTP ${response.status}`);
+    return body;
+  }
+
+  async function loadProducts() {
+    try {
+      const products = await getJson("/api/products");
+      $("products").replaceChildren(...products.map(p => {
+        const row = element("tr");
+        row.append(
+          element("td", p.name),
+          element("td", p.price.toLocaleString("en-IN", { minimumFractionDigits: 2 }), "num"),
+          element("td", p.stock || "Out of stock", "num"));
+        return row;
+      }));
+    } catch {
+      const cell = element("td", "Could not load products.", "error");
+      cell.colSpan = 3;
+      const row = element("tr");
+      row.append(cell);
+      $("products").replaceChildren(row);
+    }
+  }
+
+  async function loadProposals() {
+    let proposals;
+    try { proposals = await getJson("/api/restock"); } catch { return; }
+    $("restock").hidden = !proposals.length;
+    $("proposals").replaceChildren(...proposals.map(p => {
+      const box = element("div", "", "turn");
+      box.append(
+        element("p", `${p.productCode}: buy ${p.quantity} (now ${p.stock} in stock)`, "customer"),
+        element("p", `Agent's reason: ${p.reason}`, "note"));
+      for (const [decision, label] of [["approve", "Approve"], ["reject", "Reject"]]) {
+        const button = element("button", label);
+        button.onclick = async () => {
+          box.querySelectorAll("button").forEach(b => b.disabled = true);
+          await fetch(`/api/restock/${p.id}/${decision}`, { method: "POST" });
+          await Promise.all([loadProducts(), loadProposals()]);
+        };
+        box.append(button);
+      }
+      return box;
+    }));
+  }
+
+  const isFinished = run => run.status === "Completed" || run.status === "Failed";
+
+  // Draws one message with its plan, steps and reply.
+  function draw(box, run, latest) {
+    const open = box.querySelector("details")?.open ?? !isFinished(run);
+    box.replaceChildren(element("p", run.message, "customer"));
+    if (run.understoodAs) box.append(element("p", `Understood as: ${run.understoodAs}`, "note"));
+
+    if (isFinished(run)) {
+      const failed = run.status === "Failed" || (run.order && run.order.status !== "Created");
+      box.append(element("p", run.messages.join("\n"), failed ? "error" : "ok"));
+      if (run.sources.length) box.append(element("p", `Sources: ${run.sources.join(", ")}`, "note"));
+      if (latest && run.confirmPrompt) {
+        for (const [text, label] of [["yes", "Confirm order"], ["no", "Cancel"]]) {
+          const button = element("button", label);
+          button.onclick = () => send(text);
+          box.append(button);
+        }
+      }
+    } else {
+      box.append(element("p", run.plan.length ? "The agents are working…" : "Planning…", "note"));
+    }
+
+    if (run.plan.length || run.steps.length) {
+      const details = element("details");
+      details.open = open;
+      details.append(element("summary", "What the agents did"));
+      const plan = element("ul");
+      plan.append(...run.plan.map(s =>
+        element("li", `${s.agent}: ${s.task} [${s.status}]${s.from ? ` (from ${s.from})` : ""}`)));
+      const steps = element("ol");
+      steps.append(...run.steps.map(s => element("li", `${s.agent}: ${s.tool} ${s.input}\n${s.output}`)));
+      details.append(element("p", "Plan", "customer"), plan, element("p", "Steps", "customer"), steps);
+      box.append(details);
+    }
+  }
+
+  async function follow(box, run) {
+    while (!isFinished(run)) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      run = await getJson(`/api/agent/runs/${run.runId}`);
+      draw(box, run, true);
+    }
+    return run;
+  }
+
+  async function send(prompt) {
+    if (busy) return;
+    busy = true;
+    document.querySelectorAll("#log button, #order button").forEach(b => b.disabled = true);
+    const box = element("div", "", "turn");
+    try {
+      const run = await getJson("/api/agent/runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, email: $("email").value, conversationId }),
+      });
+      conversationId = run.conversationId;
+      localStorage.setItem("conversation", conversationId);
+      document.querySelectorAll("#log .turn button").forEach(b => b.remove()); // older drafts no longer apply
+      $("log").append(box);
+      draw(box, run, true);
+      $("prompt").value = "";
+      await follow(box, run);
+      await loadProducts();
+    } catch (error) {
+      box.append(element("p", `${error.message}\nIf you were ordering, reload the page to see whether the order was placed.`, "error"));
+      $("log").append(box);
+    } finally {
+      busy = false;
+      document.querySelectorAll("#log button, #order button").forEach(b => b.disabled = false);
+    }
+  }
+
+  async function loadConversation() {
+    if (!conversationId) return;
+    try {
+      const runs = await getJson(`/api/agent/conversations/${conversationId}`);
+      runs.forEach((run, i) => {
+        const box = element("div", "", "turn");
+        draw(box, run, i === runs.length - 1);
+        $("log").append(box);
+      });
+    } catch { /* the conversation starts empty */ }
+  }
+
+  $("order").addEventListener("submit", event => {
+    event.preventDefault();
+    send($("prompt").value);
+  });
+  $("fresh").addEventListener("click", () => {
+    if (busy) return;
+    conversationId = null;
+    localStorage.removeItem("conversation");
+    $("log").replaceChildren();
+  });
+
+  loadProducts();
+  loadProposals();
+  loadConversation();
+  setInterval(loadProposals, 10000);
+</script>
+</body>
+</html>
