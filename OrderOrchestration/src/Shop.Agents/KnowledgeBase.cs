@@ -41,7 +41,9 @@ public sealed class KnowledgeBase(IEmbedder embedder, IReadOnlyList<KnowledgeDoc
             .ToList();
     }
 
-    public static IReadOnlyList<KnowledgeDocument> LoadDocuments(IProductRepository products, string folder)
+    public static IReadOnlyList<KnowledgeDocument> LoadDocuments(
+        IProductRepository products, 
+        string folder)
     {
         var catalogue = products.GetAll().Where(p => p.IsActive)
             .Select(p => new KnowledgeDocument(p.Name, p.Description, p.Code));
