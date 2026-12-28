@@ -1,0 +1,48 @@
+@host = http://localhost:5080
+
+GET {{host}}/api/products
+
+### success
+POST {{host}}/api/orders/prompt
+Content-Type: application/json
+
+{ "prompt": "I want to order 2 abc and 3 xyz", "email": "user@example.com" }
+
+### not enough stock
+POST {{host}}/api/orders/prompt
+Content-Type: application/json
+
+{ "prompt": "order 50 abc", "email": "user@example.com" }
+
+### unknown product
+POST {{host}}/api/orders/prompt
+Content-Type: application/json
+
+{ "prompt": "order 1 def", "email": "user@example.com" }
+
+### agents: planning, parallel work and an order in one message
+POST {{host}}/api/agent/chat
+Content-Type: application/json
+
+{ "prompt": "how many laptops do you have, how long is delivery, and order 1 abc", "email": "user@example.com", "conversationId": "11111111-1111-1111-1111-111111111111" }
+
+### agents: a follow-up in the same conversation
+POST {{host}}/api/agent/chat
+Content-Type: application/json
+
+{ "prompt": "make it 2 instead", "email": "user@example.com", "conversationId": "11111111-1111-1111-1111-111111111111" }
+
+### agents: confirm the draft
+POST {{host}}/api/agent/chat
+Content-Type: application/json
+
+{ "prompt": "yes", "email": "user@example.com", "conversationId": "11111111-1111-1111-1111-111111111111" }
+
+### the conversation so far
+GET {{host}}/api/agent/conversations/11111111-1111-1111-1111-111111111111
+
+### restock proposals made by the background agent
+GET {{host}}/api/restock
+
+### approve one
+POST {{host}}/api/restock/1/approve

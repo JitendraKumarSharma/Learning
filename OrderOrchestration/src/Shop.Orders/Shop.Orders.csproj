@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Shop.Products/Shop.Products.csproj" />
+    <ProjectReference Include="../Shop.Inventory/Shop.Inventory.csproj" />
+    <ProjectReference Include="../Shop.Notifications/Shop.Notifications.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>
